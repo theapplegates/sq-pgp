@@ -88,6 +88,10 @@ pub enum CipherSuite {
     /// KEM MLKEM1024+X448.
     MLDSA87,
 
+    /// Composite algorithm SLH-DSA-256s + ML-KEM-1024+X448.
+    /// Signing uses SLH-DSA-256s, encryption uses ML-KEM-1024+X448.
+    SLHDSA256s,
+
     // If you add a variant here, be sure to update
     // CipherSuite::variants below.
 }
@@ -104,7 +108,7 @@ impl CipherSuite {
     pub fn variants() -> impl Iterator<Item=CipherSuite> {
         use CipherSuite::*;
 
-        [ Cv25519, RSA3k, P256, P384, P521, RSA2k, RSA4k, MLDSA65, MLDSA87 ]
+        [ Cv25519, RSA3k, P256, P384, P521, RSA2k, RSA4k, MLDSA65, MLDSA87, SLHDSA256s ]
             .into_iter()
     }
 
@@ -165,6 +169,9 @@ impl CipherSuite {
             MLDSA87 => {
                 check_pk!(PublicKeyAlgorithm::MLDSA87_Ed448);
                 check_pk!(PublicKeyAlgorithm::MLKEM1024_X448);
+            },
+            SLHDSA256s => {
+                check_pk!(PublicKeyAlgorithm::SLHDSA256s_MLKEM1024_X448);
             },
         }
         Ok(())
@@ -228,7 +235,8 @@ impl CipherSuite {
                 }
             },
 
-            CipherSuite::MLDSA65 | CipherSuite::MLDSA87 =>
+            CipherSuite::MLDSA65 | CipherSuite::MLDSA87
+            | CipherSuite::SLHDSA256s =>
                 Err(Error::InvalidOperation(
                     "can't use algorithms for v4 keys".into())
                     .into()),
@@ -312,6 +320,16 @@ impl CipherSuite {
                             "Can't use key for encryption and signing".into())
                             .into()),
                     (false, false, _) =>
+                        Err(Error::InvalidOperation(
+                            "No key flags set".into())
+                            .into()),
+                },
+
+            CipherSuite::SLHDSA256s =>
+                match (sign, encrypt) {
+                    (true, false) | (false, true) | (true, true) =>
+                        Key6::generate_slhdsa256s_mlkem1024_x448(),
+                    (false, false) =>
                         Err(Error::InvalidOperation(
                             "No key flags set".into())
                             .into()),

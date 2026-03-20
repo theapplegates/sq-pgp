@@ -714,7 +714,7 @@ a_cutoff_list!(SubpacketTagCutoffList, SubpacketTag, 40,
                    ACCEPT,                 // 39. PreferredAEADCiphersuites.
                ]);
 
-a_cutoff_list!(AsymmetricAlgorithmCutoffList, AsymmetricAlgorithm, 30,
+a_cutoff_list!(AsymmetricAlgorithmCutoffList, AsymmetricAlgorithm, 32,
                [
                    Some(Timestamp::Y2014M2), // 0. RSA1024.
                    ACCEPT,                   // 1. RSA2048.
@@ -739,13 +739,15 @@ a_cutoff_list!(AsymmetricAlgorithmCutoffList, AsymmetricAlgorithm, 30,
                    ACCEPT,                   // 20. X448.
                    ACCEPT,                   // 21. Ed25519.
                    ACCEPT,                   // 22. Ed448.
-                   ACCEPT,                   // 23. MLDSA65_Ed25519.
-                   ACCEPT,                   // 24. MLDSA87_Ed448.
-                   ACCEPT,                   // 25. SLHDSA128s.
-                   ACCEPT,                   // 26. SLHDSA128f.
-                   ACCEPT,                   // 27. SLHDSA256s.
-                   ACCEPT,                   // 28. MLKEM768_X25519.
-                   ACCEPT,                   // 29. MLKEM1024_X448.
+                   ACCEPT,                   // 23. EdDSA.
+                   ACCEPT,                   // 24. MLDSA65_Ed25519.
+                   ACCEPT,                   // 25. MLDSA87_Ed448.
+                   ACCEPT,                   // 26. SLHDSA128s.
+                   ACCEPT,                   // 27. SLHDSA128f.
+                   ACCEPT,                   // 28. SLHDSA256s.
+                   ACCEPT,                   // 29. MLKEM768_X25519.
+                   ACCEPT,                   // 30. MLKEM1024_X448.
+                   ACCEPT,                   // 31. SLHDSA256s_MLKEM1024_X448.
                ]);
 
 a_cutoff_list!(SymmetricAlgorithmCutoffList, SymmetricAlgorithm, 14,
@@ -1563,7 +1565,7 @@ impl<'a> Policy for StandardPolicy<'a> {
             (DSA, None) => unreachable!(),
 
             // ECC.
-            (ECDH, _) | (ECDSA, _) | (EdDSA, _) => {
+            (ECDH, _) | (ECDSA, _) | (PublicKeyAlgorithm::EdDSA, _) => {
                 let curve = match ka.key().mpis() {
                     PublicKey::EdDSA { curve, .. } => curve,
                     PublicKey::ECDSA { curve, .. } => curve,
@@ -1578,7 +1580,7 @@ impl<'a> Policy for StandardPolicy<'a> {
                     Curve::BrainpoolP256 => BrainpoolP256,
                     Curve::BrainpoolP384 => BrainpoolP384,
                     Curve::BrainpoolP512 => BrainpoolP512,
-                    Curve::Ed25519 => Cv25519,
+                    Curve::Ed25519 => AsymmetricAlgorithm::EdDSA,
                     Curve::Cv25519 => Cv25519,
                     Curve::Unknown(_) => Unknown,
                 }
@@ -1605,6 +1607,9 @@ impl<'a> Policy for StandardPolicy<'a> {
                 AsymmetricAlgorithm::MLKEM768_X25519,
             (PublicKeyAlgorithm::MLKEM1024_X448, _) =>
                 AsymmetricAlgorithm::MLKEM1024_X448,
+
+            (PublicKeyAlgorithm::SLHDSA256s_MLKEM1024_X448, _) =>
+                AsymmetricAlgorithm::SLHDSA256s_MLKEM1024_X448,
 
             (PublicKeyAlgorithm::Private(_), _)
                 | (PublicKeyAlgorithm::Unknown(_), _) => Unknown,
@@ -1740,6 +1745,8 @@ pub enum AsymmetricAlgorithm {
     Ed25519,
     /// Ed448 (RFC 8032).
     Ed448,
+    /// EdDSA (v4 Ed25519Legacy)
+    EdDSA,
 
     /// Composite signature algorithm using ML-DSA-65 and Ed25519.
     MLDSA65_Ed25519,
@@ -1762,12 +1769,15 @@ pub enum AsymmetricAlgorithm {
     /// Composite KEM using ML-KEM-1024 and X448.
     MLKEM1024_X448,
 
+    /// Composite algorithm using SLH-DSA-256s and ML-KEM-1024+X448.
+    SLHDSA256s_MLKEM1024_X448,
+
     /// Unknown algorithm.
     Unknown,
 }
 assert_send_and_sync!(AsymmetricAlgorithm);
 
-const ASYMMETRIC_ALGORITHM_VARIANTS: [AsymmetricAlgorithm; 30] = [
+const ASYMMETRIC_ALGORITHM_VARIANTS: [AsymmetricAlgorithm; 32] = [
     AsymmetricAlgorithm::RSA1024,
     AsymmetricAlgorithm::RSA2048,
     AsymmetricAlgorithm::RSA3072,
@@ -1791,6 +1801,7 @@ const ASYMMETRIC_ALGORITHM_VARIANTS: [AsymmetricAlgorithm; 30] = [
     AsymmetricAlgorithm::X448,
     AsymmetricAlgorithm::Ed25519,
     AsymmetricAlgorithm::Ed448,
+    AsymmetricAlgorithm::EdDSA,
     AsymmetricAlgorithm::MLDSA65_Ed25519,
     AsymmetricAlgorithm::MLDSA87_Ed448,
     AsymmetricAlgorithm::SLHDSA128s,
@@ -1798,6 +1809,7 @@ const ASYMMETRIC_ALGORITHM_VARIANTS: [AsymmetricAlgorithm; 30] = [
     AsymmetricAlgorithm::SLHDSA256s,
     AsymmetricAlgorithm::MLKEM768_X25519,
     AsymmetricAlgorithm::MLKEM1024_X448,
+    AsymmetricAlgorithm::SLHDSA256s_MLKEM1024_X448,
 ];
 
 impl AsymmetricAlgorithm {
@@ -1843,13 +1855,15 @@ impl From<AsymmetricAlgorithm> for u8 {
             X448 => 20,
             Ed25519 => 21,
             Ed448 => 22,
-            MLDSA65_Ed25519 => 23,
-            MLDSA87_Ed448 => 24,
-            SLHDSA128s => 25,
-            SLHDSA128f => 26,
-            SLHDSA256s => 27,
-            MLKEM768_X25519 => 28,
-            MLKEM1024_X448 => 29,
+            EdDSA => 23,
+            MLDSA65_Ed25519 => 24,
+            MLDSA87_Ed448 => 25,
+            SLHDSA128s => 26,
+            SLHDSA128f => 27,
+            SLHDSA256s => 28,
+            MLKEM768_X25519 => 29,
+            MLKEM1024_X448 => 30,
+            SLHDSA256s_MLKEM1024_X448 => 31,
             Unknown => 255,
         }
     }

@@ -47,6 +47,7 @@ impl Asymmetric for super::Backend {
             MLDSA65_Ed25519 | MLDSA87_Ed448 => false,
             SLHDSA128s | SLHDSA128f | SLHDSA256s => false,
             MLKEM768_X25519 | MLKEM1024_X448 => false,
+            SLHDSA256s_MLKEM1024_X448 => false,
             X448 | Ed448 |
             ElGamalEncrypt | ElGamalEncryptSign | Private(_) | Unknown(_)
                 => false,

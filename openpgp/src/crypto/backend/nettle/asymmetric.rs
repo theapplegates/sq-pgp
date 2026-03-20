@@ -44,6 +44,7 @@ impl Asymmetric for super::Backend {
             SLHDSA128s | SLHDSA128f | SLHDSA256s => false,
             MLKEM768_X25519 => false,
             MLKEM1024_X448 => false,
+            SLHDSA256s_MLKEM1024_X448 => false,
             ElGamalEncrypt | ElGamalEncryptSign | Private(_) | Unknown(_)
                 => false,
         }

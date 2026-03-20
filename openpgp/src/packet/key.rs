@@ -1855,6 +1855,39 @@ impl<P, R> Key<P, R>
                     self.mpis())).into())
             },
 
+            SLHDSA256s_MLKEM1024_X448 => if let mpi::PublicKey::SLHDSA256s_MLKEM1024_X448 {
+                ecdh: ecdh_public, mlkem: mlkem_public, ..
+            } = self.mpis()
+            {
+                let (ecdh_secret, ecdh_ciphertext) =
+                    Backend::x448_generate_key()?;
+                let ecdh_keyshare = Backend::x448_shared_point(
+                    &ecdh_secret, ecdh_public)?;
+
+                let (mlkem_ciphertext, mlkem_keyshare) =
+                    Backend::mlkem1024_encapsulate(mlkem_public)?;
+
+                let kek = crate::crypto::asymmetric::multi_key_combine(
+                    &mlkem_keyshare,
+                    &ecdh_keyshare,
+                    ecdh_ciphertext.as_ref(),
+                    ecdh_public.as_ref(),
+                    PublicKeyAlgorithm::SLHDSA256s_MLKEM1024_X448)?;
+
+                let esk = aes_key_wrap(SymmetricAlgorithm::AES256,
+                                       kek.as_protected(),
+                                       data.as_protected())?.into();
+                Ok(mpi::Ciphertext::SLHDSA256s_MLKEM1024_X448 {
+                    ecdh: Box::new(ecdh_ciphertext),
+                    mlkem: mlkem_ciphertext,
+                    esk,
+                })
+            } else {
+                Err(Error::MalformedPacket(format!(
+                    "Key: Expected SLHDSA256s_MLKEM1024_X448 public key, got {:?}",
+                    self.mpis())).into())
+            },
+
             RSASign | DSA | ECDSA | EdDSA | Ed25519 | Ed448
                 | MLDSA65_Ed25519 | MLDSA87_Ed448
                 | SLHDSA128s | SLHDSA128f | SLHDSA256s =>
@@ -1986,6 +2019,10 @@ impl<P, R> Key<P, R>
 
             (PublicKey::SLHDSA256s { public }, Signature::SLHDSA256s { sig }) =>
                 Backend::slhdsa256s_verify(public, digest, sig)?,
+
+            (PublicKey::SLHDSA256s_MLKEM1024_X448 { slhdsa, .. },
+             Signature::SLHDSA256s_MLKEM1024_X448 { sig }) =>
+                Backend::slhdsa256s_verify(slhdsa, digest, sig)?,
 
             (PublicKey::DSA { p, q, g, y }, Signature::DSA { r, s }) =>
                 Backend::dsa_verify(p, q, g, y, digest, r, s)?,

@@ -664,6 +664,18 @@ pub enum PublicKey {
         mlkem: Box<[u8; 1568]>,
     },
 
+    /// Composite algorithm using SLH-DSA-256s and ML-KEM-1024+X448.
+    SLHDSA256s_MLKEM1024_X448 {
+        /// The SLH-DSA-256s public key, an opaque string.
+        slhdsa: Box<[u8; 64]>,
+
+        /// The X448 public key, an opaque string.
+        ecdh: Box<[u8; 56]>,
+
+        /// The ML-KEM-1024 public key, an opaque string.
+        mlkem: Box<[u8; 1568]>,
+    },
+
     /// Unknown number of MPIs for an unknown algorithm.
     Unknown {
         /// The successfully parsed MPIs.
@@ -777,6 +789,13 @@ impl fmt::Debug for PublicKey {
                 .field("mlkem", &hex::encode(mlkem.as_ref()))
                 .finish(),
 
+            PublicKey::SLHDSA256s_MLKEM1024_X448 { slhdsa, ecdh, mlkem } =>
+                f.debug_struct("SLHDSA256s_MLKEM1024_X448")
+                .field("slhdsa", &hex::encode(slhdsa.as_ref()))
+                .field("ecdh", &hex::encode(ecdh.as_ref()))
+                .field("mlkem", &hex::encode(mlkem.as_ref()))
+                .finish(),
+
             PublicKey::Unknown { mpis, rest } =>
                 f.debug_struct("Unknown")
                 .field("mpis", mpis)
@@ -817,6 +836,7 @@ impl PublicKey {
             SLHDSA256s { .. } => None,
             MLKEM768_X25519 { .. } => None,
             MLKEM1024_X448 { .. } => None,
+            SLHDSA256s_MLKEM1024_X448 { .. } => None,
             Unknown { .. } => None,
         }
     }
@@ -848,6 +868,8 @@ impl PublicKey {
                 Some(PublicKeyAlgorithm::MLKEM768_X25519),
             MLKEM1024_X448 { .. } =>
                 Some(PublicKeyAlgorithm::MLKEM1024_X448),
+            SLHDSA256s_MLKEM1024_X448 { .. } =>
+                Some(PublicKeyAlgorithm::SLHDSA256s_MLKEM1024_X448),
             Unknown { .. } => None,
         }
     }
@@ -865,7 +887,7 @@ impl Arbitrary for PublicKey {
         use self::PublicKey::*;
         use crate::arbitrary_helper::gen_arbitrary_from_range;
 
-        match gen_arbitrary_from_range(0..17, g) {
+        match gen_arbitrary_from_range(0..18, g) {
             0 => RSA {
                 e: MPI::arbitrary(g),
                 n: MPI::arbitrary(g),
@@ -934,6 +956,12 @@ impl Arbitrary for PublicKey {
             },
 
             16 => MLKEM1024_X448 {
+                ecdh: Box::new(arbitrarize(g, [0; 56])),
+                mlkem: Box::new(arbitrarize(g, [0; 1568])),
+            },
+
+            17 => SLHDSA256s_MLKEM1024_X448 {
+                slhdsa: Box::new(arbitrarize(g, [0; 64])),
                 ecdh: Box::new(arbitrarize(g, [0; 56])),
                 mlkem: Box::new(arbitrarize(g, [0; 1568])),
             },
@@ -1091,6 +1119,18 @@ pub enum SecretKeyMaterial {
         mlkem: Protected,
     },
 
+    /// Composite algorithm using SLH-DSA-256s and ML-KEM-1024+X448.
+    SLHDSA256s_MLKEM1024_X448 {
+        /// The SLH-DSA-256s secret key, an opaque string.
+        slhdsa: Protected,
+
+        /// The X448 secret key, an opaque string.
+        ecdh: Protected,
+
+        /// The ML-KEM-1024 secret key, an opaque string.
+        mlkem: Protected,
+    },
+
     /// Unknown number of MPIs for an unknown algorithm.
     Unknown {
         /// The successfully parsed MPIs.
@@ -1197,6 +1237,13 @@ impl fmt::Debug for SecretKeyMaterial {
                     .field("mlkem", &hex::encode(mlkem))
                     .finish(),
 
+                SecretKeyMaterial::SLHDSA256s_MLKEM1024_X448 { slhdsa, ecdh, mlkem } =>
+                    f.debug_struct("SLHDSA256s_MLKEM1024_X448")
+                    .field("slhdsa", &hex::encode(slhdsa))
+                    .field("ecdh", &hex::encode(ecdh))
+                    .field("mlkem", &hex::encode(mlkem))
+                    .finish(),
+
                 SecretKeyMaterial::Unknown{ mpis, rest } =>
                     f.debug_struct("Unknown")
                     .field("mpis", mpis)
@@ -1239,6 +1286,8 @@ impl fmt::Debug for SecretKeyMaterial {
                     f.write_str("MLKEM768_X25519 { <Redacted> }"),
                 SecretKeyMaterial::MLKEM1024_X448 { .. } =>
                     f.write_str("MLKEM1024_X448 { <Redacted> }"),
+                SecretKeyMaterial::SLHDSA256s_MLKEM1024_X448 { .. } =>
+                    f.write_str("SLHDSA256s_MLKEM1024_X448 { <Redacted> }"),
                 SecretKeyMaterial::Unknown{ .. } =>
                     f.write_str("Unknown { <Redacted> }"),
             }
@@ -1276,6 +1325,7 @@ impl Ord for SecretKeyMaterial {
                 SecretKeyMaterial::SLHDSA256s { .. } => 15,
                 SecretKeyMaterial::MLKEM768_X25519 { .. } => 16,
                 SecretKeyMaterial::MLKEM1024_X448 { .. } => 17,
+                SecretKeyMaterial::SLHDSA256s_MLKEM1024_X448 { .. } => 18,
             }
         }
 
@@ -1354,6 +1404,13 @@ impl Ord for SecretKeyMaterial {
                     .chain(iter::once(m0.cmp(m1)))
                     .fold(Ordering::Equal, |acc, x| acc.then(x)),
 
+            (SecretKeyMaterial::SLHDSA256s_MLKEM1024_X448 { slhdsa: s0, ecdh: e0, mlkem: m0 },
+             SecretKeyMaterial::SLHDSA256s_MLKEM1024_X448 { slhdsa: s1, ecdh: e1, mlkem: m1 }) =>
+                iter::once(s0.cmp(s1))
+                    .chain(iter::once(e0.cmp(e1)))
+                    .chain(iter::once(m0.cmp(m1)))
+                    .fold(Ordering::Equal, |acc, x| acc.then(x)),
+
             (&SecretKeyMaterial::Unknown{ mpis: ref mpis1, rest: ref rest1 }
             ,&SecretKeyMaterial::Unknown{ mpis: ref mpis2, rest: ref rest2 }) => {
                 let o1 = secure_cmp(rest1, rest2);
@@ -1410,6 +1467,8 @@ impl SecretKeyMaterial {
             SLHDSA256s { .. } => Some(PublicKeyAlgorithm::SLHDSA256s),
             MLKEM768_X25519 { .. } => Some(PublicKeyAlgorithm::MLKEM768_X25519),
             MLKEM1024_X448 { .. } => Some(PublicKeyAlgorithm::MLKEM1024_X448),
+            SLHDSA256s_MLKEM1024_X448 { .. } =>
+                Some(PublicKeyAlgorithm::SLHDSA256s_MLKEM1024_X448),
             Unknown { .. } => None,
         }
     }
@@ -1495,6 +1554,12 @@ impl SecretKeyMaterial {
             }),
 
             MLKEM1024_X448 => Ok(SecretKeyMaterial::MLKEM1024_X448 {
+                ecdh: arbitrarize(g, vec![0; 56]).into(),
+                mlkem: arbitrarize(g, vec![0; 64]).into(),
+            }),
+
+            SLHDSA256s_MLKEM1024_X448 => Ok(SecretKeyMaterial::SLHDSA256s_MLKEM1024_X448 {
+                slhdsa: arbitrarize(g, vec![0; 128]).into(),
                 ecdh: arbitrarize(g, vec![0; 56]).into(),
                 mlkem: arbitrarize(g, vec![0; 64]).into(),
             }),
@@ -1618,6 +1683,18 @@ pub enum Ciphertext {
         esk: Box<[u8]>,
     },
 
+    /// Composite algorithm using SLH-DSA-256s and ML-KEM-1024+X448.
+    SLHDSA256s_MLKEM1024_X448 {
+        /// The X448 ciphertext, an opaque string.
+        ecdh: Box<[u8; 56]>,
+
+        /// The ML-KEM-1024 ciphertext, an opaque string.
+        mlkem: Box<[u8; 1568]>,
+
+        /// Symmetrically encrypted session key.
+        esk: Box<[u8]>,
+    },
+
     /// Unknown number of MPIs for an unknown algorithm.
     Unknown {
         /// The successfully parsed MPIs.
@@ -1674,6 +1751,13 @@ impl fmt::Debug for Ciphertext {
                 .field("esk", &hex::encode(esk))
                 .finish(),
 
+            Ciphertext::SLHDSA256s_MLKEM1024_X448 { ecdh, mlkem, esk } =>
+                f.debug_struct("SLHDSA256s_MLKEM1024_X448")
+                .field("ecdh", &hex::encode(&ecdh[..]))
+                .field("mlkem", &hex::encode(&mlkem[..]))
+                .field("esk", &hex::encode(esk))
+                .finish(),
+
             Ciphertext::Unknown { mpis, rest } =>
                 f.debug_struct("Unknown")
                 .field("mpis", mpis)
@@ -1701,6 +1785,8 @@ impl Ciphertext {
             X448 { .. } => Some(PublicKeyAlgorithm::X448),
             MLKEM768_X25519 { .. } => Some(PublicKeyAlgorithm::MLKEM768_X25519),
             MLKEM1024_X448 { .. } => Some(PublicKeyAlgorithm::MLKEM1024_X448),
+            SLHDSA256s_MLKEM1024_X448 { .. } =>
+                Some(PublicKeyAlgorithm::SLHDSA256s_MLKEM1024_X448),
             Unknown { .. } => None,
         }
     }
@@ -1717,7 +1803,7 @@ impl Arbitrary for Ciphertext {
     fn arbitrary(g: &mut Gen) -> Self {
         use crate::arbitrary_helper::gen_arbitrary_from_range;
 
-        match gen_arbitrary_from_range(0..7, g) {
+        match gen_arbitrary_from_range(0..8, g) {
             0 => Ciphertext::RSA {
                 c: MPI::arbitrary(g),
             },
@@ -1765,6 +1851,16 @@ impl Arbitrary for Ciphertext {
             },
 
             6 => Ciphertext::MLKEM1024_X448 {
+                ecdh: Box::new(arbitrarize(g, [0; 56])),
+                mlkem: Box::new(arbitrarize(g, [0; 1568])),
+                esk: {
+                    let mut k = <Vec<u8>>::arbitrary(g);
+                    k.truncate(255);
+                    k.into_boxed_slice()
+                },
+            },
+
+            7 => Ciphertext::SLHDSA256s_MLKEM1024_X448 {
                 ecdh: Box::new(arbitrarize(g, [0; 56])),
                 mlkem: Box::new(arbitrarize(g, [0; 1568])),
                 esk: {
@@ -1875,6 +1971,12 @@ pub enum Signature {
         sig: Box<[u8; 29792]>,
     },
 
+    /// Composite algorithm using SLH-DSA-256s and ML-KEM-1024+X448.
+    SLHDSA256s_MLKEM1024_X448 {
+        /// The SLH-DSA-256s signature, an opaque string.
+        sig: Box<[u8; 29792]>,
+    },
+
     /// Unknown number of MPIs for an unknown algorithm.
     Unknown {
         /// The successfully parsed MPIs.
@@ -1954,6 +2056,11 @@ impl fmt::Debug for Signature {
                 .field("sig", &hex::encode(sig.as_ref()))
                 .finish(),
 
+            Signature::SLHDSA256s_MLKEM1024_X448 { sig } =>
+                f.debug_struct("SLHDSA256s_MLKEM1024_X448")
+                .field("sig", &hex::encode(sig.as_ref()))
+                .finish(),
+
             Signature::Unknown { mpis, rest } =>
                 f.debug_struct("Unknown")
                 .field("mpis", mpis)
@@ -1974,7 +2081,7 @@ impl Arbitrary for Signature {
     fn arbitrary(g: &mut Gen) -> Self {
         use crate::arbitrary_helper::gen_arbitrary_from_range;
 
-        match gen_arbitrary_from_range(0..8, g) {
+        match gen_arbitrary_from_range(0..9, g) {
             0 => Signature::RSA  {
                 s: MPI::arbitrary(g),
             },
@@ -2010,6 +2117,10 @@ impl Arbitrary for Signature {
             7 => Signature::MLDSA87_Ed448  {
                 eddsa: Box::new(arbitrarize(g, [0; 114])),
                 mldsa: Box::new(arbitrarize(g, [0; 4627])),
+            },
+
+            8 => Signature::SLHDSA256s_MLKEM1024_X448 {
+                sig: Box::new(arbitrarize(g, [0; 29792])),
             },
 
             _ => unreachable!(),
@@ -2124,6 +2235,9 @@ mod tests {
                     Signature::parse(SLHDSA128f, cur).unwrap(),
                 Signature::SLHDSA256s { .. } =>
                     Signature::parse(SLHDSA256s, cur).unwrap(),
+
+                Signature::SLHDSA256s_MLKEM1024_X448 { .. } =>
+                    Signature::parse(SLHDSA256s_MLKEM1024_X448, cur).unwrap(),
 
                 Signature::Unknown { .. } => unreachable!(),
             };
