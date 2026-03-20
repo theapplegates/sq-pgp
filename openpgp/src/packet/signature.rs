@@ -3735,6 +3735,11 @@ impl ArbitraryBounded for Signature4 {
                 sig: arbitrarize(g, vec![0; 29792]).try_into().unwrap(),
             },
 
+            SLHDSA256s_MLKEM1024_X448 =>
+                mpi::Signature::SLHDSA256s_MLKEM1024_X448 {
+                    sig: arbitrarize(g, vec![0; 29792]).try_into().unwrap(),
+                },
+
             ElGamalEncryptSign |
             RSAEncrypt | ElGamalEncrypt | ECDH |
             X25519 | X448 |
@@ -3824,6 +3829,11 @@ impl ArbitraryBounded for Signature3 {
             SLHDSA256s => mpi::Signature::SLHDSA256s {
                 sig: arbitrarize(g, vec![0; 29792]).try_into().unwrap(),
             },
+
+            SLHDSA256s_MLKEM1024_X448 =>
+                mpi::Signature::SLHDSA256s_MLKEM1024_X448 {
+                    sig: arbitrarize(g, vec![0; 29792]).try_into().unwrap(),
+                },
 
             _ => unreachable!(),
         };

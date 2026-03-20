@@ -223,6 +223,16 @@ impl mpi::PublicKey {
                 Ok(mpi::PublicKey::MLKEM1024_X448 { ecdh, mlkem })
             },
 
+            SLHDSA256s_MLKEM1024_X448 => {
+                let mut slhdsa = Box::new([0; 64]);
+                php.parse_bytes_into("slhdsa256s_public", slhdsa.as_mut())?;
+                let mut ecdh = Box::new([0; 56]);
+                php.parse_bytes_into("x448_public", ecdh.as_mut())?;
+                let mut mlkem = Box::new([0; 1568]);
+                php.parse_bytes_into("mlkem1024_public", mlkem.as_mut())?;
+                Ok(mpi::PublicKey::SLHDSA256s_MLKEM1024_X448 { slhdsa, ecdh, mlkem })
+            },
+
             Unknown(_) | Private(_) => {
                 let mut mpis = Vec::new();
                 while let Ok(mpi) = MPI::parse("unknown_len",
@@ -447,6 +457,16 @@ impl mpi::SecretKeyMaterial {
                 Ok(mpi::SecretKeyMaterial::MLKEM1024_X448 { ecdh, mlkem })
             },
 
+            SLHDSA256s_MLKEM1024_X448 => {
+                let mut slhdsa: Protected = vec![0; 128].into();
+                php.parse_bytes_into("slhdsa256s_secret", &mut slhdsa)?;
+                let mut ecdh: Protected = vec![0; 56].into();
+                php.parse_bytes_into("x448_secret", &mut ecdh)?;
+                let mut mlkem: Protected = vec![0; 64].into();
+                php.parse_bytes_into("mlkem_secret", &mut mlkem)?;
+                Ok(mpi::SecretKeyMaterial::SLHDSA256s_MLKEM1024_X448 { slhdsa, ecdh, mlkem })
+            },
+
             Unknown(_) | Private(_) => {
                 let mut mpis = Vec::new();
                 while let Ok(mpi) = ProtectedMPI::parse("unknown_len",
@@ -623,6 +643,17 @@ impl mpi::Ciphertext {
                 Ok(mpi::Ciphertext::MLKEM1024_X448 { ecdh, mlkem, esk })
             },
 
+            SLHDSA256s_MLKEM1024_X448 => {
+                let mut ecdh = Box::new([0; 56]);
+                php.parse_bytes_into("x448_ciphertext", ecdh.as_mut())?;
+                let mut mlkem = Box::new([0; 1568]);
+                php.parse_bytes_into("mlkem1024_ciphertext", mlkem.as_mut())?;
+                let esk_len = php.parse_u8("esk_len")? as usize;
+                let esk = Vec::from(&php.parse_bytes("esk", esk_len)?
+                                    [..esk_len]).into();
+                Ok(mpi::Ciphertext::SLHDSA256s_MLKEM1024_X448 { ecdh, mlkem, esk })
+            },
+
             Unknown(_) | Private(_) => {
                 let mut mpis = Vec::new();
                 while let Ok(mpi) = MPI::parse("unknown_len",
@@ -786,6 +817,14 @@ impl mpi::Signature {
             }),
 
             SLHDSA256s => Ok(mpi::Signature::SLHDSA256s {
+                sig: {
+                    let mut a = Box::new([0; 29792]);
+                    php.parse_bytes_into("sig", &mut a[..])?;
+                    a
+                },
+            }),
+
+            SLHDSA256s_MLKEM1024_X448 => Ok(mpi::Signature::SLHDSA256s_MLKEM1024_X448 {
                 sig: {
                     let mut a = Box::new([0; 29792]);
                     php.parse_bytes_into("sig", &mut a[..])?;

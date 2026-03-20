@@ -82,6 +82,9 @@ pub enum PublicKeyAlgorithm {
     /// Composite KEM using ML-KEM-1024 and X448.
     MLKEM1024_X448,
 
+    /// Composite algorithm using SLH-DSA-256s and ML-KEM-1024+X448.
+    SLHDSA256s_MLKEM1024_X448,
+
     /// Private algorithm identifier.
     Private(u8),
     /// Unknown algorithm identifier.
@@ -90,7 +93,7 @@ pub enum PublicKeyAlgorithm {
 assert_send_and_sync!(PublicKeyAlgorithm);
 
 #[allow(deprecated)]
-pub(crate) const PUBLIC_KEY_ALGORITHM_VARIANTS: [PublicKeyAlgorithm; 20] = [
+pub(crate) const PUBLIC_KEY_ALGORITHM_VARIANTS: [PublicKeyAlgorithm; 21] = [
     PublicKeyAlgorithm::RSAEncryptSign,
     PublicKeyAlgorithm::RSAEncrypt,
     PublicKeyAlgorithm::RSASign,
@@ -111,6 +114,7 @@ pub(crate) const PUBLIC_KEY_ALGORITHM_VARIANTS: [PublicKeyAlgorithm; 20] = [
     PublicKeyAlgorithm::SLHDSA256s,
     PublicKeyAlgorithm::MLKEM768_X25519,
     PublicKeyAlgorithm::MLKEM1024_X448,
+    PublicKeyAlgorithm::SLHDSA256s_MLKEM1024_X448,
 ];
 
 impl PublicKeyAlgorithm {
@@ -142,6 +146,7 @@ impl PublicKeyAlgorithm {
                      | SLHDSA128s
                      | SLHDSA128f
                      | SLHDSA256s
+                     | SLHDSA256s_MLKEM1024_X448
                      | Private(_)
                      | Unknown(_)
             )
@@ -172,6 +177,7 @@ impl PublicKeyAlgorithm {
                      | X448
                      | MLKEM768_X25519
                      | MLKEM1024_X448
+                     | SLHDSA256s_MLKEM1024_X448
                      | Private(_)
                      | Unknown(_)
             )
@@ -230,6 +236,7 @@ impl From<u8> for PublicKeyAlgorithm {
             34 => SLHDSA256s,
             35 => MLKEM768_X25519,
             36 => MLKEM1024_X448,
+            37 => SLHDSA256s_MLKEM1024_X448,
             100..=110 => Private(u),
             u => Unknown(u),
         }
@@ -261,6 +268,7 @@ impl From<PublicKeyAlgorithm> for u8 {
             SLHDSA256s => 34,
             MLKEM768_X25519 => 35,
             MLKEM1024_X448 => 36,
+            SLHDSA256s_MLKEM1024_X448 => 37,
             Private(u) => u,
             Unknown(u) => u,
         }
@@ -318,6 +326,8 @@ impl fmt::Display for PublicKeyAlgorithm {
                     f.write_str("Composite KEM using ML-KEM-768 and X25519"),
                 MLKEM1024_X448 =>
                     f.write_str("Composite KEM using ML-KEM-1024 and X448"),
+                SLHDSA256s_MLKEM1024_X448 =>
+                    f.write_str("Composite algorithm using SLH-DSA-256s and ML-KEM-1024+X448"),
                 Private(u) =>
                     f.write_fmt(format_args!("Private/Experimental public key algorithm {}", u)),
                 Unknown(u) =>
@@ -345,6 +355,7 @@ impl fmt::Display for PublicKeyAlgorithm {
                 SLHDSA256s => f.write_str("SLHDSA256s"),
                 MLKEM768_X25519 => f.write_str("ML-KEM-768+X25519"),
                 MLKEM1024_X448 => f.write_str("ML-KEM-1024+X448"),
+                SLHDSA256s_MLKEM1024_X448 => f.write_str("SLHDSA256s+ML-KEM-1024+X448"),
                 Private(u) =>
                     f.write_fmt(format_args!("Private algo {}", u)),
                 Unknown(u) =>
@@ -375,6 +386,7 @@ impl PublicKeyAlgorithm {
             SLHDSA128s,
             SLHDSA128f,
             SLHDSA256s,
+            SLHDSA256s_MLKEM1024_X448,
         ]).unwrap();
         assert!(a.for_signing());
         *a

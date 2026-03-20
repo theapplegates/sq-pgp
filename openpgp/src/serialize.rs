@@ -1039,6 +1039,12 @@ impl Marshal for crypto::mpi::PublicKey {
                 w.write_all(mlkem.as_ref())?;
             },
 
+            SLHDSA256s_MLKEM1024_X448 { slhdsa, ecdh, mlkem } => {
+                w.write_all(slhdsa.as_ref())?;
+                w.write_all(ecdh.as_ref())?;
+                w.write_all(mlkem.as_ref())?;
+            },
+
             Unknown { ref mpis, ref rest } => {
                 for mpi in mpis.iter() {
                     mpi.serialize(w)?;
@@ -1094,6 +1100,8 @@ impl MarshalInto for crypto::mpi::PublicKey {
 
             MLKEM768_X25519 { .. } => 32 + 1184,
             MLKEM1024_X448 { .. } => 56 + 1568,
+
+            SLHDSA256s_MLKEM1024_X448 { .. } => 64 + 56 + 1568,
 
             Unknown { ref mpis, ref rest } => {
                 mpis.iter().map(|mpi| mpi.serialized_len()).sum::<usize>()
@@ -1177,6 +1185,12 @@ impl Marshal for crypto::mpi::SecretKeyMaterial {
                 w.write_all(mlkem.as_ref())?;
             },
 
+            SLHDSA256s_MLKEM1024_X448 { slhdsa, ecdh, mlkem } => {
+                w.write_all(slhdsa.as_ref())?;
+                w.write_all(ecdh.as_ref())?;
+                w.write_all(mlkem.as_ref())?;
+            },
+
             Unknown { ref mpis, ref rest } => {
                 for mpi in mpis.iter() {
                     mpi.serialize(w)?;
@@ -1232,6 +1246,8 @@ impl MarshalInto for crypto::mpi::SecretKeyMaterial {
 
             MLKEM768_X25519 { .. } => 32 + 64,
             MLKEM1024_X448 { .. } => 56 + 64,
+
+            SLHDSA256s_MLKEM1024_X448 { .. } => 128 + 56 + 64,
 
             Unknown { ref mpis, ref rest } => {
                 mpis.iter().map(|mpi| mpi.serialized_len()).sum::<usize>()
@@ -1318,6 +1334,12 @@ impl Marshal for crypto::mpi::Ciphertext {
                 write_field_with_u8_size(w, "ESK", esk)?;
             },
 
+            SLHDSA256s_MLKEM1024_X448 { ecdh, mlkem, esk } => {
+                w.write_all(ecdh.as_ref())?;
+                w.write_all(mlkem.as_ref())?;
+                write_field_with_u8_size(w, "ESK", esk)?;
+            },
+
             Unknown { ref mpis, ref rest } => {
                 for mpi in mpis.iter() {
                     mpi.serialize(w)?;
@@ -1358,6 +1380,9 @@ impl MarshalInto for crypto::mpi::Ciphertext {
                 32 + 1088 + 1 + esk.len(),
 
             MLKEM1024_X448 { esk, .. } =>
+                56 + 1568 + 1 + esk.len(),
+
+            SLHDSA256s_MLKEM1024_X448 { esk, .. } =>
                 56 + 1568 + 1 + esk.len(),
 
             Unknown { ref mpis, ref rest } => {
@@ -1413,6 +1438,9 @@ impl Marshal for crypto::mpi::Signature {
                 w.write_all(sig.as_ref())?;
             },
 
+            SLHDSA256s_MLKEM1024_X448 { sig } => {
+                w.write_all(sig.as_ref())?;
+            },
 
             MLDSA65_Ed25519 { eddsa, mldsa } => {
                 w.write_all(&eddsa[..])?;
@@ -1465,6 +1493,7 @@ impl MarshalInto for crypto::mpi::Signature {
             SLHDSA128s { .. } => 7856,
             SLHDSA128f { .. } => 17088,
             SLHDSA256s { .. } => 29792,
+            SLHDSA256s_MLKEM1024_X448 { .. } => 29792,
 
             Unknown { ref mpis, ref rest } => {
                 mpis.iter().map(|mpi| mpi.serialized_len()).sum::<usize>()

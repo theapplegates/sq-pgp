@@ -291,6 +291,15 @@ impl Signer for KeyPair {
                         sig: Backend::slhdsa256s_sign(secret, digest)?,
                     }),
 
+                (PublicKeyAlgorithm::SLHDSA256s_MLKEM1024_X448,
+                 mpi::PublicKey::SLHDSA256s_MLKEM1024_X448 { .. },
+                 mpi::SecretKeyMaterial::SLHDSA256s_MLKEM1024_X448 {
+                     slhdsa, ..
+                 }) =>
+                    Ok(mpi::Signature::SLHDSA256s_MLKEM1024_X448 {
+                        sig: Backend::slhdsa256s_sign(slhdsa, digest)?,
+                    }),
+
                 (PublicKeyAlgorithm::EdDSA,
                  mpi::PublicKey::EdDSA { curve, q },
                  mpi::SecretKeyMaterial::EdDSA { scalar }) => match curve {
@@ -464,6 +473,35 @@ impl Decryptor for KeyPair {
                         ecdh_ciphertext.as_ref(),
                         ecdh_public.as_ref(),
                         PublicKeyAlgorithm::MLKEM1024_X448)?;
+
+                    Ok(aes_key_unwrap(SymmetricAlgorithm::AES256,
+                                      kek.as_protected(),
+                                      esk)?.into())
+                },
+
+                (
+                    mpi::PublicKey::SLHDSA256s_MLKEM1024_X448 {
+                        ecdh: ecdh_public, ..
+                    },
+                    mpi::SecretKeyMaterial::SLHDSA256s_MLKEM1024_X448 {
+                        ecdh: ecdh_secret, mlkem: mlkem_secret, ..
+                    },
+                    mpi::Ciphertext::SLHDSA256s_MLKEM1024_X448 {
+                        ecdh: ecdh_ciphertext, mlkem: mlkem_ciphertext, esk,
+                    },
+                ) => {
+                    let ecdh_keyshare = Backend::x448_shared_point(
+                        ecdh_secret, ecdh_ciphertext)?;
+
+                    let mlkem_keyshare = Backend::mlkem1024_decapsulate(
+                        mlkem_secret, mlkem_ciphertext)?;
+
+                    let kek = multi_key_combine(
+                        &mlkem_keyshare,
+                        &ecdh_keyshare,
+                        ecdh_ciphertext.as_ref(),
+                        ecdh_public.as_ref(),
+                        PublicKeyAlgorithm::SLHDSA256s_MLKEM1024_X448)?;
 
                     Ok(aes_key_unwrap(SymmetricAlgorithm::AES256,
                                       kek.as_protected(),

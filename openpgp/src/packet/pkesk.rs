@@ -143,7 +143,8 @@ fn classify_pk_algo(algo: PublicKeyAlgorithm, seipdv1: bool)
         PublicKeyAlgorithm::X25519 |
         PublicKeyAlgorithm::X448 |
         PublicKeyAlgorithm::MLKEM768_X25519 |
-        PublicKeyAlgorithm::MLKEM1024_X448 =>
+        PublicKeyAlgorithm::MLKEM1024_X448 |
+        PublicKeyAlgorithm::SLHDSA256s_MLKEM1024_X448 =>
             Ok((false, seipdv1, false)),
 
         a @ PublicKeyAlgorithm::RSASign |
@@ -212,8 +213,16 @@ impl packet::PKESK {
                         new_key.extend_from_slice(key);
                         *key = new_key.into();
                     },
+                    Ciphertext::MLKEM768_X25519 { ref mut esk, .. } |
+                    Ciphertext::MLKEM1024_X448 { ref mut esk, .. } |
+                    Ciphertext::SLHDSA256s_MLKEM1024_X448 { ref mut esk, .. } => {
+                        let mut new_esk = Vec::with_capacity(1 + esk.len());
+                        new_esk.push(algo.into());
+                        new_esk.extend_from_slice(esk);
+                        *esk = new_esk.into();
+                    },
                     _ => unreachable!("We only prepend the cipher octet \
-                                       for X25519 and X448"),
+                                       for modern algorithms"),
                 };
             }
         }
@@ -279,6 +288,19 @@ impl packet::PKESK {
                             || Error::MalformedPacket("Short ESK".into()))?)
                              .into());
                     modified_ciphertext = Ciphertext::MLKEM1024_X448 {
+                        ecdh: ecdh.clone(),
+                        mlkem: mlkem.clone(),
+                        esk: key[1..].into(),
+                    };
+                    esk = &modified_ciphertext;
+                },
+
+                Ciphertext::SLHDSA256s_MLKEM1024_X448 { ecdh, mlkem, esk: key, } => {
+                    sym_algo =
+                        Some((*key.get(0).ok_or_else(
+                            || Error::MalformedPacket("Short ESK".into()))?)
+                             .into());
+                    modified_ciphertext = Ciphertext::SLHDSA256s_MLKEM1024_X448 {
                         ecdh: ecdh.clone(),
                         mlkem: mlkem.clone(),
                         esk: key[1..].into(),

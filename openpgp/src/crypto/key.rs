@@ -141,6 +141,29 @@ impl<R> Key6<SecretParts, R>
             }.into())
     }
 
+    /// Generates a new SLHDSA256s+MLKEM1024+X448 key.
+    pub fn generate_slhdsa256s_mlkem1024_x448() -> Result<Self> {
+        let (slhdsa_secret, slhdsa_public) =
+            Backend::slhdsa256s_generate_key()?;
+        let (ecdh_secret, ecdh_public) = Backend::x448_generate_key()?;
+        let (mlkem_secret, mlkem_public) =
+            Backend::mlkem1024_generate_key()?;
+
+        Self::with_secret(
+            crate::now(),
+            PublicKeyAlgorithm::SLHDSA256s_MLKEM1024_X448,
+            mpi::PublicKey::SLHDSA256s_MLKEM1024_X448 {
+                slhdsa: slhdsa_public,
+                ecdh: Box::new(ecdh_public),
+                mlkem: mlkem_public,
+            },
+            mpi::SecretKeyMaterial::SLHDSA256s_MLKEM1024_X448 {
+                slhdsa: slhdsa_secret,
+                ecdh: ecdh_secret,
+                mlkem: mlkem_secret,
+            }.into())
+    }
+
     /// Generates a new RSA key with a public modulos of size `bits`.
     pub fn generate_rsa(bits: usize) -> Result<Self> {
         Key4::generate_rsa(bits)

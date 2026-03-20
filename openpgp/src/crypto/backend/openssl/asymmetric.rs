@@ -14,9 +14,18 @@ use std::convert::{TryFrom, TryInto};
 use std::time::SystemTime;
 
 use ossl::{
-    pkey::{EccData, EvpPkey, EvpPkeyType, MlkeyData, PkeyData, RsaData},
+    pkey::{EccData, EvpPkey, EvpPkeyCtx, EvpPkeyType, MlkeyData, PkeyData, RsaData},
     asymcipher::{EncAlg, EncOp, OsslAsymcipher},
     signature::{OsslSignature, SigAlg, SigOp},
+    bindings::{
+        EVP_PKEY_keygen_init, EVP_PKEY_generate,
+        EVP_DigestSignInit_ex, EVP_DigestSign,
+        EVP_DigestVerifyInit_ex, EVP_DigestVerify,
+        EVP_PKEY_get_octet_string_param, EVP_PKEY_CTX_set_params,
+        EVP_PKEY, EVP_MD_CTX, EVP_MD_CTX_new, EVP_MD_CTX_free,
+        OSSL_PKEY_PARAM_PUB_KEY, OSSL_PKEY_PARAM_PRIV_KEY,
+    },
+    OsslParamBuilder, OsslParam,
 };
 
 use std::ffi::CStr;
@@ -52,6 +61,7 @@ impl Asymmetric for super::Backend {
                 false,
             MLKEM768_X25519 | MLKEM1024_X448 =>
                 true,
+            SLHDSA256s_MLKEM1024_X448 => true,
             ElGamalEncrypt | ElGamalEncryptSign |
             Private(_) | Unknown(_)
                 => false,
@@ -435,6 +445,186 @@ impl Asymmetric for super::Backend {
         Ok(verifier.verify(digest, Some(&signature[..])).is_ok())
     }
 
+    /// Generates an SLH-DSA-256s key pair.
+    fn slhdsa256s_generate_key() -> Result<(Protected, Box<[u8; 64]>)> {
+        use ossl::bindings::EVP_PKEY_free;
+
+        let ctx = super::context();
+        let slhdsa_name = c"SLH-DSA-SHA2-256s";
+        let mut pctx = EvpPkeyCtx::new(&ctx, slhdsa_name)?;
+
+        let res = unsafe { EVP_PKEY_keygen_init(pctx.as_mut_ptr()) };
+        if res != 1 {
+            return Err(Error::InvalidOperation(
+                "SLH-DSA-256s keygen init failed".into()).into());
+        }
+        let mut pkey: *mut EVP_PKEY = std::ptr::null_mut();
+        let res = unsafe { EVP_PKEY_generate(pctx.as_mut_ptr(), &mut pkey) };
+        if res != 1 {
+            return Err(Error::InvalidOperation(
+                "SLH-DSA-256s key generation failed".into()).into());
+        }
+
+        // Extract public key (64 bytes)
+        let mut public = Box::new([0u8; 64]);
+        let mut pub_len: usize = 64;
+        let pub_param = CStr::from_bytes_with_nul(OSSL_PKEY_PARAM_PUB_KEY)
+            .map_err(|_| Error::InvalidOperation("bad param name".into()))?;
+        let res = unsafe {
+            EVP_PKEY_get_octet_string_param(
+                pkey,
+                pub_param.as_ptr(),
+                public.as_mut_ptr(),
+                pub_len,
+                &mut pub_len,
+            )
+        };
+        if res != 1 || pub_len != 64 {
+            unsafe { EVP_PKEY_free(pkey); }
+            return Err(Error::InvalidOperation(
+                "Failed to extract SLH-DSA-256s public key".into()).into());
+        }
+
+        // Extract private key (128 bytes)
+        let mut secret = vec![0u8; 128];
+        let mut priv_len: usize = 128;
+        let priv_param = CStr::from_bytes_with_nul(OSSL_PKEY_PARAM_PRIV_KEY)
+            .map_err(|_| Error::InvalidOperation("bad param name".into()))?;
+        let res = unsafe {
+            EVP_PKEY_get_octet_string_param(
+                pkey,
+                priv_param.as_ptr(),
+                secret.as_mut_ptr(),
+                priv_len,
+                &mut priv_len,
+            )
+        };
+        unsafe { EVP_PKEY_free(pkey); }
+        if res != 1 || priv_len != 128 {
+            return Err(Error::InvalidOperation(
+                "Failed to extract SLH-DSA-256s private key".into()).into());
+        }
+
+        Ok((secret.into(), public))
+    }
+
+    /// Signs using SLH-DSA-256s.
+    fn slhdsa256s_sign(secret: &Protected, digest: &[u8])
+                       -> Result<Box<[u8; 29792]>>
+    {
+        let ctx = super::context();
+        let slhdsa_name = c"SLH-DSA-SHA2-256s";
+
+        // Import the private key
+        let secret_vec: &[u8] = secret;
+        let mut params = OsslParamBuilder::new();
+        let priv_param = CStr::from_bytes_with_nul(OSSL_PKEY_PARAM_PRIV_KEY)
+            .map_err(|_| Error::InvalidOperation("bad param name".into()))?;
+        params.add_octet_slice(priv_param, secret_vec)?;
+        let params = params.finalize();
+
+        let mut key = EvpPkey::fromdata(
+            &ctx, slhdsa_name, ossl::bindings::EVP_PKEY_KEYPAIR, &params)?;
+
+        // SLH-DSA uses one-shot signing via EVP_DigestSign
+        let mdctx = unsafe { EVP_MD_CTX_new() };
+        if mdctx.is_null() {
+            return Err(Error::InvalidOperation(
+                "Failed to create MD context".into()).into());
+        }
+
+        let res = unsafe {
+            EVP_DigestSignInit_ex(
+                mdctx,
+                std::ptr::null_mut(),
+                std::ptr::null(), // SLH-DSA doesn't use a separate digest
+                ctx.ptr(),
+                std::ptr::null(),
+                key.as_mut_ptr(),
+                std::ptr::null(),
+            )
+        };
+        if res != 1 {
+            unsafe { EVP_MD_CTX_free(mdctx); }
+            return Err(Error::InvalidOperation(
+                "SLH-DSA sign init failed".into()).into());
+        }
+
+        let mut sig_len: usize = 29792;
+        let mut signature = Box::new([0u8; 29792]);
+        let res = unsafe {
+            EVP_DigestSign(
+                mdctx,
+                signature.as_mut_ptr(),
+                &mut sig_len,
+                digest.as_ptr(),
+                digest.len(),
+            )
+        };
+        unsafe { EVP_MD_CTX_free(mdctx); }
+        if res != 1 || sig_len != 29792 {
+            return Err(Error::InvalidOperation(
+                "SLH-DSA signing failed".into()).into());
+        }
+
+        Ok(signature)
+    }
+
+    /// Verifies an SLH-DSA-256s signature.
+    fn slhdsa256s_verify(public: &[u8; 64], digest: &[u8],
+                         signature: &[u8; 29792])
+                         -> Result<bool>
+    {
+        let ctx = super::context();
+        let slhdsa_name = c"SLH-DSA-SHA2-256s";
+
+        // Import the public key
+        let pub_slice: &[u8] = public;
+        let mut params = OsslParamBuilder::new();
+        let pub_param = CStr::from_bytes_with_nul(OSSL_PKEY_PARAM_PUB_KEY)
+            .map_err(|_| Error::InvalidOperation("bad param name".into()))?;
+        params.add_octet_slice(pub_param, pub_slice)?;
+        let params = params.finalize();
+
+        let mut key = EvpPkey::fromdata(
+            &ctx, slhdsa_name, ossl::bindings::EVP_PKEY_PUBLIC_KEY, &params)?;
+
+        let mdctx = unsafe { EVP_MD_CTX_new() };
+        if mdctx.is_null() {
+            return Err(Error::InvalidOperation(
+                "Failed to create MD context".into()).into());
+        }
+
+        let res = unsafe {
+            EVP_DigestVerifyInit_ex(
+                mdctx,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                ctx.ptr(),
+                std::ptr::null(),
+                key.as_mut_ptr(),
+                std::ptr::null(),
+            )
+        };
+        if res != 1 {
+            unsafe { EVP_MD_CTX_free(mdctx); }
+            return Err(Error::InvalidOperation(
+                "SLH-DSA verify init failed".into()).into());
+        }
+
+        let res = unsafe {
+            EVP_DigestVerify(
+                mdctx,
+                signature.as_ptr(),
+                signature.len(),
+                digest.as_ptr(),
+                digest.len(),
+            )
+        };
+        unsafe { EVP_MD_CTX_free(mdctx); }
+        Ok(res == 1)
+    }
+
     /// Generates a ML-KEM-768 key pair.
     fn mlkem768_generate_key() -> Result<(Protected, Box<[u8; 1184]>)> {
         let ctx = super::context();
@@ -805,6 +995,7 @@ impl<P: key::KeyParts, R: key::KeyRole> Key<P, R> {
             ElGamalEncrypt | ElGamalEncryptSign |
             MLKEM768_X25519 | // Handled in common code.
             MLKEM1024_X448 | // Handled in common code.
+            SLHDSA256s_MLKEM1024_X448 | // Handled in common code.
             Private(_) | Unknown(_) =>
                 Err(Error::UnsupportedPublicKeyAlgorithm(self.pk_algo()).into()),
         }
